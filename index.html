@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>College Google Meet Links</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        background: #0f172a;
+        color: #e2e8f0;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+      }
+      main {
+        width: min(720px, calc(100% - 32px));
+        margin: 48px auto;
+      }
+      h1 {
+        margin-bottom: 8px;
+      }
+      .subtitle {
+        color: #94a3b8;
+        margin: 0 0 24px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+      button,
+      .primary {
+        border: 0;
+        border-radius: 8px;
+        padding: 11px 16px;
+        background: #2563eb;
+        color: white;
+        font: inherit;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .secondary {
+        background: #334155;
+      }
+      dialog {
+        width: min(460px, calc(100% - 32px));
+        border: 1px solid #475569;
+        border-radius: 12px;
+        background: #1e293b;
+        color: #e2e8f0;
+      }
+      dialog::backdrop {
+        background: rgba(2, 6, 23, 0.75);
+      }
+      form {
+        display: grid;
+        gap: 12px;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        font-weight: 700;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #475569;
+        border-radius: 8px;
+        padding: 10px 12px;
+        background: #0f172a;
+        color: white;
+        font: inherit;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      #links {
+        display: grid;
+        gap: 12px;
+      }
+      .invite {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        border: 1px solid #334155;
+        border-radius: 12px;
+        padding: 16px;
+        background: #1e293b;
+      }
+      .invite strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .invite small {
+        color: #94a3b8;
+      }
+      @media (max-width: 480px) {
+        .invite {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>College Google Meet Links</h1>
+      <p class="subtitle">The list refreshes automatically every 30 seconds.</p>
+      <div class="toolbar">
+        <a class="primary" href="https://meet.google.com/new" target="_blank" rel="noopener">
+          Create new Google Meet
+        </a>
+        <button class="secondary" id="addLink" type="button">Add an invite</button>
+      </div>
+      <section id="links" aria-live="polite"></section>
+    </main>
+
+    <dialog id="inviteDialog">
+      <form id="inviteForm" method="dialog">
+        <h2>Add an invite</h2>
+        <label>
+          College or group name
+          <input id="name" name="name" required maxlength="100" />
+        </label>
+        <label>
+          Google Meet link
+          <input
+            id="url"
+            name="url"
+            type="url"
+            required
+            pattern="https://meet\.google\.com/.+"
+            placeholder="https://meet.google.com/abc-defg-hij"
+          />
+        </label>
+        <div class="actions">
+          <button class="secondary" id="cancel" type="button">Cancel</button>
+          <button type="submit">Add</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script>
+      const links = document.querySelector("#links");
+      const dialog = document.querySelector("#inviteDialog");
+      const form = document.querySelector("#inviteForm");
+      const localKey = "college-meet-invites";
+
+      function escapeHtml(value) {
+        const element = document.createElement("span");
+        element.textContent = value;
+        return element.innerHTML;
+      }
+
+      function getLocalInvites() {
+        try {
+          return JSON.parse(localStorage.getItem(localKey) || "[]");
+        } catch {
+          return [];
+        }
+      }
+
+      function render(invites) {
+        const localInvites = getLocalInvites();
+        const combined = [...localInvites, ...invites].filter(
+          (invite, index, all) =>
+            all.findIndex((item) => item.url === invite.url) === index,
+        );
+
+        if (!combined.length) {
+          links.innerHTML =
+            '<div class="invite"><div><strong>No invites yet</strong><small>Create a Meet or add an existing invite.</small></div></div>';
+          return;
+        }
+
+        links.innerHTML = combined
+          .map(
+            (invite) => `
+              <article class="invite">
+                <div>
+                  <strong>${escapeHtml(invite.name)}</strong>
+                  <small>${escapeHtml(invite.url)}</small>
+                </div>
+                <a class="primary" href="${escapeHtml(invite.url)}" target="_blank" rel="noopener">Join</a>
+              </article>
+            `,
+          )
+          .join("");
+      }
+
+      async function refresh() {
+        try {
+          const response = await fetch(`meetings.json?cache=${Date.now()}`, {
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error("Meetings could not be loaded");
+          render(await response.json());
+        } catch {
+          render([]);
+        }
+      }
+
+      document.querySelector("#addLink").addEventListener("click", () => {
+        dialog.showModal();
+      });
+
+      document.querySelector("#cancel").addEventListener("click", () => {
+        dialog.close();
+      });
+
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const data = new FormData(form);
+        const invite = {
+          name: data.get("name").trim(),
+          url: data.get("url").trim(),
+        };
+        const saved = getLocalInvites();
+        localStorage.setItem(localKey, JSON.stringify([invite, ...saved]));
+        form.reset();
+        dialog.close();
+        refresh();
+      });
+
+      refresh();
+      setInterval(refresh, 30000);
+    </script>
+  </body>
+</html>
