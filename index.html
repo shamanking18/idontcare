@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>College Google Meet Links</title>
+    <title>Public Zoom Meetings</title>
     <style>
       :root {
         color-scheme: dark;
@@ -23,8 +23,11 @@
       h1 {
         margin-bottom: 8px;
       }
-      .subtitle {
+      .subtitle,
+      #status {
         color: #94a3b8;
+      }
+      .subtitle {
         margin: 0 0 24px;
       }
       .toolbar {
@@ -47,6 +50,21 @@
       }
       .secondary {
         background: #334155;
+      }
+      #search {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #475569;
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        background: #1e293b;
+        color: white;
+        font: inherit;
+      }
+      #status {
+        min-height: 1.5em;
+        margin: 0 0 12px;
       }
       dialog {
         width: min(460px, calc(100% - 32px));
@@ -103,6 +121,7 @@
       }
       .invite small {
         color: #94a3b8;
+        overflow-wrap: anywhere;
       }
       @media (max-width: 480px) {
         .invite {
@@ -114,38 +133,45 @@
   </head>
   <body>
     <main>
-      <h1>College Google Meet Links</h1>
-      <p class="subtitle">The list refreshes automatically every 30 seconds.</p>
+      <h1>Public Zoom Meetings</h1>
+      <p class="subtitle">
+        Browse Zoom links their organizers have shared publicly. The shared list refreshes every 30 seconds;
+        this page cannot discover meetings that have not been published.
+      </p>
       <div class="toolbar">
-        <a class="primary" href="https://meet.google.com/new" target="_blank" rel="noopener">
-          Create new Google Meet
+        <a class="primary" href="https://zoom.us/start/videomeeting" target="_blank" rel="noopener">
+          Start a Zoom meeting
         </a>
-        <button class="secondary" id="addLink" type="button">Add an invite</button>
+        <button class="secondary" id="addLink" type="button">Add a public link</button>
       </div>
+      <label for="search">Search published meetings</label>
+      <input id="search" type="search" placeholder="Search by meeting or group name" />
+      <p id="status" role="status" aria-live="polite">Loading public meetings…</p>
       <section id="links" aria-live="polite"></section>
     </main>
 
     <dialog id="inviteDialog">
       <form id="inviteForm" method="dialog">
-        <h2>Add an invite</h2>
+        <h2>Add a public Zoom link</h2>
+        <p>Only add a link its organizer has explicitly shared for public attendees. This is saved in this browser only.</p>
         <label>
-          College or group name
+          Meeting or group name
           <input id="name" name="name" required maxlength="100" />
         </label>
         <label>
-          Google Meet link
+          Public Zoom link
           <input
             id="url"
             name="url"
             type="url"
             required
-            pattern="https://meet\.google\.com/.+"
-            placeholder="https://meet.google.com/abc-defg-hij"
+            pattern="https://([a-z0-9-]+\.)*zoom\.us/(j|my|wc/join)/.+"
+            placeholder="https://zoom.us/j/123456789"
           />
         </label>
         <div class="actions">
           <button class="secondary" id="cancel" type="button">Cancel</button>
-          <button type="submit">Add</button>
+          <button type="submit">Add to this browser</button>
         </div>
       </form>
     </dialog>
@@ -154,7 +180,10 @@
       const links = document.querySelector("#links");
       const dialog = document.querySelector("#inviteDialog");
       const form = document.querySelector("#inviteForm");
-      const localKey = "college-meet-invites";
+      const search = document.querySelector("#search");
+      const status = document.querySelector("#status");
+      const localKey = "public-zoom-meetings";
+      let publishedInvites = [];
 
       function escapeHtml(value) {
         const element = document.createElement("span");
@@ -162,28 +191,57 @@
         return element.innerHTML;
       }
 
+      function isZoomUrl(value) {
+        try {
+          const url = new URL(value);
+          return (
+            url.protocol === "https:" &&
+            (url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us")) &&
+            /^\/(?:j|my|wc\/join)\/.+/.test(url.pathname)
+          );
+        } catch {
+          return false;
+        }
+      }
+
+      function isInvite(invite) {
+        return (
+          invite &&
+          typeof invite.name === "string" &&
+          typeof invite.url === "string" &&
+          invite.name.trim() &&
+          isZoomUrl(invite.url)
+        );
+      }
+
       function getLocalInvites() {
         try {
-          return JSON.parse(localStorage.getItem(localKey) || "[]");
+          const saved = JSON.parse(localStorage.getItem(localKey) || "[]");
+          return Array.isArray(saved) ? saved.filter(isInvite) : [];
         } catch {
           return [];
         }
       }
 
-      function render(invites) {
-        const localInvites = getLocalInvites();
-        const combined = [...localInvites, ...invites].filter(
+      function render() {
+        const query = search.value.trim().toLowerCase();
+        const combined = [...getLocalInvites(), ...publishedInvites].filter(
           (invite, index, all) =>
             all.findIndex((item) => item.url === invite.url) === index,
         );
+        const filtered = combined.filter((invite) =>
+          `${invite.name} ${invite.url}`.toLowerCase().includes(query),
+        );
 
-        if (!combined.length) {
-          links.innerHTML =
-            '<div class="invite"><div><strong>No invites yet</strong><small>Create a Meet or add an existing invite.</small></div></div>';
+        if (!filtered.length) {
+          const message = combined.length
+            ? "No meetings match your search."
+            : "No public Zoom links have been published yet.";
+          links.innerHTML = `<div class="invite"><strong>${message}</strong></div>`;
           return;
         }
 
-        links.innerHTML = combined
+        links.innerHTML = filtered
           .map(
             (invite) => `
               <article class="invite">
@@ -203,11 +261,15 @@
           const response = await fetch(`meetings.json?cache=${Date.now()}`, {
             cache: "no-store",
           });
-          if (!response.ok) throw new Error("Meetings could not be loaded");
-          render(await response.json());
+          if (!response.ok) throw new Error("Public meetings could not be loaded");
+          const meetings = await response.json();
+          if (!Array.isArray(meetings)) throw new Error("Public meetings data is invalid");
+          publishedInvites = meetings.filter(isInvite);
+          status.textContent = `Public list updated at ${new Date().toLocaleTimeString()}.`;
         } catch {
-          render([]);
+          status.textContent = "Could not refresh the published list. Browser-saved links are still shown.";
         }
+        render();
       }
 
       document.querySelector("#addLink").addEventListener("click", () => {
@@ -218,6 +280,8 @@
         dialog.close();
       });
 
+      search.addEventListener("input", render);
+
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         const data = new FormData(form);
@@ -225,11 +289,12 @@
           name: data.get("name").trim(),
           url: data.get("url").trim(),
         };
+        if (!isInvite(invite)) return;
         const saved = getLocalInvites();
         localStorage.setItem(localKey, JSON.stringify([invite, ...saved]));
         form.reset();
         dialog.close();
-        refresh();
+        render();
       });
 
       refresh();
