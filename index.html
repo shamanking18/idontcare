@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>Public Zoom Meetings</title>
+    <title>Public U.S. Zoom Classes</title>
     <style>
       :root {
         color-scheme: dark;
@@ -24,7 +24,8 @@
         margin-bottom: 8px;
       }
       .subtitle,
-      #status {
+      #status,
+      .note {
         color: #94a3b8;
       }
       .subtitle {
@@ -51,13 +52,14 @@
       .secondary {
         background: #334155;
       }
+      #topic,
       #search {
         width: 100%;
         box-sizing: border-box;
         border: 1px solid #475569;
         border-radius: 8px;
         padding: 10px 12px;
-        margin-bottom: 12px;
+        margin: 8px 0 12px;
         background: #1e293b;
         color: white;
         font: inherit;
@@ -65,6 +67,10 @@
       #status {
         min-height: 1.5em;
         margin: 0 0 12px;
+      }
+      .note {
+        margin: 0 0 24px;
+        font-size: 0.9rem;
       }
       dialog {
         width: min(460px, calc(100% - 32px));
@@ -133,40 +139,43 @@
   </head>
   <body>
     <main>
-      <h1>Public Zoom Meetings</h1>
+      <h1>Public U.S. Zoom Classes</h1>
       <p class="subtitle">
-        Browse Zoom links their organizers have shared publicly. The shared list refreshes every 30 seconds;
-        this page cannot discover meetings that have not been published.
+        Search for classes advertised on public event pages, or browse the community list below.
+        Event pages are not live-status feeds; check dates and access details with the organizer.
       </p>
+      <form id="eventSearch">
+        <label for="topic">Find public U.S. classes by topic</label>
+        <input id="topic" name="topic" required maxlength="100" placeholder="For example: yoga, art, or language" />
+        <button type="submit">Search public event pages</button>
+      </form>
+      <p class="note">Search opens public event-page results in Google. It does not search for or collect direct Zoom room links.</p>
       <div class="toolbar">
-        <a class="primary" href="https://zoom.us/start/videomeeting" target="_blank" rel="noopener">
-          Start a Zoom meeting
-        </a>
-        <button class="secondary" id="addLink" type="button">Add a public link</button>
+        <button class="secondary" id="addLink" type="button">Add a public event page</button>
       </div>
-      <label for="search">Search published meetings</label>
-      <input id="search" type="search" placeholder="Search by meeting or group name" />
-      <p id="status" role="status" aria-live="polite">Loading public meetings…</p>
+      <label for="search">Search the published class list</label>
+      <input id="search" type="search" placeholder="Search by class or organizer" />
+      <p id="status" role="status" aria-live="polite">Loading public classes…</p>
       <section id="links" aria-live="polite"></section>
     </main>
 
     <dialog id="inviteDialog">
       <form id="inviteForm" method="dialog">
-        <h2>Add a public Zoom link</h2>
-        <p>Only add a link its organizer has explicitly shared for public attendees. This is saved in this browser only.</p>
+        <h2>Add a public event page</h2>
+        <p>Only add an event page whose organizer publicly advertises the class. This is saved in this browser only.</p>
         <label>
-          Meeting or group name
+          Class or organizer name
           <input id="name" name="name" required maxlength="100" />
         </label>
         <label>
-          Public Zoom link
+          Public event page URL
           <input
             id="url"
             name="url"
             type="url"
             required
-            pattern="https://([a-z0-9-]+\.)*zoom\.us/(j|my|wc/join)/.+"
-            placeholder="https://zoom.us/j/123456789"
+            pattern="https://.+"
+            placeholder="https://events.example.org/online-class"
           />
         </label>
         <div class="actions">
@@ -182,7 +191,7 @@
       const form = document.querySelector("#inviteForm");
       const search = document.querySelector("#search");
       const status = document.querySelector("#status");
-      const localKey = "public-zoom-meetings";
+      const localKey = "public-us-class-events";
       let publishedInvites = [];
 
       function escapeHtml(value) {
@@ -191,14 +200,12 @@
         return element.innerHTML;
       }
 
-      function isZoomUrl(value) {
+      function isPublicEventUrl(value) {
         try {
           const url = new URL(value);
-          return (
-            url.protocol === "https:" &&
-            (url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us")) &&
-            /^\/(?:j|my|wc\/join)\/.+/.test(url.pathname)
-          );
+          const isZoomHost = url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us");
+          const isDirectRoom = /^\/(?:j|my|wc\/join)\//.test(url.pathname);
+          return url.protocol === "https:" && !url.username && !url.password && !(isZoomHost && isDirectRoom);
         } catch {
           return false;
         }
@@ -210,7 +217,7 @@
           typeof invite.name === "string" &&
           typeof invite.url === "string" &&
           invite.name.trim() &&
-          isZoomUrl(invite.url)
+          isPublicEventUrl(invite.url)
         );
       }
 
@@ -235,8 +242,8 @@
 
         if (!filtered.length) {
           const message = combined.length
-            ? "No meetings match your search."
-            : "No public Zoom links have been published yet.";
+            ? "No classes match your search."
+            : "No public event pages have been published yet.";
           links.innerHTML = `<div class="invite"><strong>${message}</strong></div>`;
           return;
         }
@@ -249,7 +256,7 @@
                   <strong>${escapeHtml(invite.name)}</strong>
                   <small>${escapeHtml(invite.url)}</small>
                 </div>
-                <a class="primary" href="${escapeHtml(invite.url)}" target="_blank" rel="noopener">Join</a>
+                <a class="primary" href="${escapeHtml(invite.url)}" target="_blank" rel="noopener">Event details</a>
               </article>
             `,
           )
@@ -261,16 +268,24 @@
           const response = await fetch(`meetings.json?cache=${Date.now()}`, {
             cache: "no-store",
           });
-          if (!response.ok) throw new Error("Public meetings could not be loaded");
+          if (!response.ok) throw new Error("Public class listings could not be loaded");
           const meetings = await response.json();
-          if (!Array.isArray(meetings)) throw new Error("Public meetings data is invalid");
+          if (!Array.isArray(meetings)) throw new Error("Public class data is invalid");
           publishedInvites = meetings.filter(isInvite);
-          status.textContent = `Public list updated at ${new Date().toLocaleTimeString()}.`;
+          status.textContent = `Published list updated at ${new Date().toLocaleTimeString()}.`;
         } catch {
-          status.textContent = "Could not refresh the published list. Browser-saved links are still shown.";
+          status.textContent = "Could not refresh the published list. Browser-saved event pages are still shown.";
         }
         render();
       }
+
+      document.querySelector("#eventSearch").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const topic = document.querySelector("#topic").value.trim();
+        if (!topic) return;
+        const query = `${topic} Zoom (class OR course OR workshop) United States (site:eventbrite.com/e OR site:meetup.com OR site:*.edu)`;
+        window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
+      });
 
       document.querySelector("#addLink").addEventListener("click", () => {
         dialog.showModal();
